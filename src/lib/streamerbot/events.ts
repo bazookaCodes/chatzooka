@@ -11,6 +11,7 @@ import { cosmetics } from "../seventv/cosmetics.svelte";
 import { recordRaw, type RawEvent } from "../dev/rawEvents";
 import { streamInfo } from "../stream/streamInfo.svelte";
 import { liveEvents } from "../stream/liveEvents.svelte";
+import { sevenTvPresence } from "../seventv/presence.svelte";
 import { streamerbot } from "./connection.svelte";
 import { chatLineFor, twitchEventMappers, youtubeEventMappers } from "./eventRows";
 import { plainText } from "../chat/plainText";
@@ -21,6 +22,10 @@ import { twitchReplyParent, withReply } from "../twitch/replies";
 import { twitchChatMessage, youtubeChatMessage } from "./normalize";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+
+// Dev server: editing this file (or anything it imports) reloads the whole page. Swapping it in
+// place would subscribe to Streamer.bot's events a second time, so every message showed twice.
+if (import.meta.hot) import.meta.hot.accept(() => window.location.reload());
 
 let started = false;
 
@@ -132,6 +137,7 @@ export function startChatEvents(): void {
   cosmetics.preload();
   streamInfo.start();
   liveEvents.start();
+  sevenTvPresence.start();
   thirdPartyEmotes.start();
   viewers.start();
   streamerbot.onConnected((client) => void prefetchCosmetics(client));

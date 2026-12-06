@@ -1,6 +1,7 @@
 mod link_preview;
 mod link_safety;
 mod secrets;
+mod seventv;
 
 use tauri::Manager;
 use tauri_plugin_sql::{Migration, MigrationKind};
@@ -86,6 +87,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             secrets::get_secret,
             secrets::set_secret,
+            seventv::seventv_presence,
             link_preview::link_preview,
             link_safety::check_links,
             link_safety::safety_status,

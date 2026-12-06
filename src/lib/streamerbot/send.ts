@@ -1,5 +1,6 @@
 // Sends chat messages through Streamer.bot as your broadcaster account.
 import type { ChatMessage, Platform } from "../chat/types";
+import { sevenTvPresence } from "../seventv/presence.svelte";
 import { bridge } from "./bridge.svelte";
 import { streamerbot } from "./connection.svelte";
 
@@ -15,6 +16,8 @@ export async function sendChat(platform: Platform, text: string): Promise<SendRe
   if (!client || streamerbot.status !== "connected") {
     return { platform, ok: false, error: "Not connected to Streamer.bot" };
   }
+  // So overlays like UChat show your 7TV paint on this message.
+  if (platform === "twitch") await sevenTvPresence.beforeSend();
   if (bridge.supports(7)) {
     const res = await bridge.call(`${platform}.send`, { message: text });
     return res.ok ? { platform, ok: true } : { platform, ok: false, error: res.error };
@@ -38,6 +41,7 @@ export async function sendTwitchReply(text: string, parent: ChatMessage): Promis
     const name = parent.author.login ?? parent.author.displayName;
     return { ...(await sendChat("twitch", `@${name} ${text}`)), fallback: true };
   }
+  await sevenTvPresence.beforeSend();
   const res = await bridge.call("twitch.reply", { message: text, replyId: parent.id });
   return res.ok ? { platform: "twitch", ok: true } : { platform: "twitch", ok: false, error: res.error };
 }

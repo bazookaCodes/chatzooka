@@ -89,8 +89,11 @@ function signature(list: ChatMessage[]): string {
   return `${list.length}:${last?.id}:${list.filter((m) => m.deleted).length}`;
 }
 
+let started = false;
+
 export function startCardServer(): void {
-  if (!inTauri) return;
+  if (!inTauri || started) return;
+  started = true;
   void import("@tauri-apps/api/event").then(({ listen, emitTo }) => {
     void listen<CardRequest>(CARD_EVENTS.request, async ({ payload }) => {
       const { result, toasts: shown } = await runCardAction(payload);
