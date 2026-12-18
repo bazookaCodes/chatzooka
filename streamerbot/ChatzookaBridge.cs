@@ -37,7 +37,70 @@ public class CPHInline
             {
                 case "ping":
                     ok = true;
-                    data = new { version = 9 };
+                    data = new { version = 10 };
+                    break;
+
+                // --- More Twitch slash commands (bridge v10) ---
+                // Most go straight to Twitch's API as the broadcaster. If Twitch refuses (for example
+                // Streamer.bot's login lacks a permission), its own error message comes back.
+                case "twitch.me":
+                    CPH.SendAction(Required("message"), false, false);
+                    ok = true;
+                    break;
+                case "twitch.whisper":
+                {
+                    string to = UserId(Required("login"));
+                    HelixSend("POST", "whispers?from_user_id=" + BroadcasterId() + "&to_user_id=" + to,
+                        new { message = Required("message") });
+                    ok = true;
+                    break;
+                }
+                case "twitch.raid":
+                    HelixSend("POST", "raids?from_broadcaster_id=" + BroadcasterId() + "&to_broadcaster_id=" + UserId(Required("login")), null);
+                    ok = true;
+                    break;
+                case "twitch.unraid":
+                    HelixSend("DELETE", "raids?broadcaster_id=" + BroadcasterId(), null);
+                    ok = true;
+                    break;
+                case "twitch.commercial":
+                {
+                    var res = HelixSend("POST", "channels/commercial", new { broadcaster_id = BroadcasterId(), length = IntArg("seconds", 30) });
+                    ok = true;
+                    data = new { length = (int?)res?["data"]?.First?["length"] };
+                    break;
+                }
+                case "twitch.marker":
+                    HelixSend("POST", "streams/markers", new { user_id = BroadcasterId(), description = Arg("description") ?? "" });
+                    ok = true;
+                    break;
+                case "twitch.warn":
+                {
+                    string me = BroadcasterId();
+                    HelixSend("POST", "moderation/warnings?broadcaster_id=" + me + "&moderator_id=" + me,
+                        new { data = new { user_id = UserId(Required("login")), reason = Required("reason") } });
+                    ok = true;
+                    break;
+                }
+                case "twitch.uniquechat":
+                {
+                    string me = BroadcasterId();
+                    HelixSend("PATCH", "chat/settings?broadcaster_id=" + me + "&moderator_id=" + me,
+                        new { unique_chat_mode = BoolArg("enabled", true) });
+                    ok = true;
+                    break;
+                }
+                case "twitch.shieldmode":
+                {
+                    string me = BroadcasterId();
+                    HelixSend("PUT", "moderation/shield_mode?broadcaster_id=" + me + "&moderator_id=" + me,
+                        new { is_active = BoolArg("enabled", true) });
+                    ok = true;
+                    break;
+                }
+                case "twitch.color":
+                    HelixSend("PUT", "chat/color?user_id=" + BroadcasterId() + "&color=" + Uri.EscapeDataString(Required("color")), null);
+                    ok = true;
                     break;
 
                 // --- Sending chat (bridge v7), as the broadcaster account ---
@@ -352,6 +415,56 @@ public class CPHInline
             };
             return JObject.Load(reader);
         }
+    }
+
+    /// <summary>
+    /// POST / PUT / PATCH / DELETE to Twitch's API as the broadcaster. Returns the reply (null when
+    /// Twitch sends none) and throws with Twitch's own error message when it refuses.
+    /// </summary>
+    private JObject HelixSend(string method, string path, object body)
+    {
+        using (var web = new WebClient())
+        {
+            web.Encoding = Encoding.UTF8;
+            web.Headers.Add("Client-Id", CPH.TwitchClientId);
+            web.Headers.Add("Authorization", "Bearer " + CPH.TwitchOAuthToken);
+            web.Headers.Add("Content-Type", "application/json");
+            try
+            {
+                string reply = web.UploadString("https://api.twitch.tv/helix/" + path, method, body == null ? "" : JsonConvert.SerializeObject(body));
+                return string.IsNullOrWhiteSpace(reply) ? null : JObject.Parse(reply);
+            }
+            catch (WebException e)
+            {
+                string message = e.Message;
+                if (e.Response != null)
+                {
+                    using (var stream = new StreamReader(e.Response.GetResponseStream()))
+                    {
+                        try { message = (string)JObject.Parse(stream.ReadToEnd())["message"] ?? message; }
+                        catch { }
+                    }
+                }
+                throw new Exception("Twitch: " + message);
+            }
+        }
+    }
+
+    private string _broadcasterId;
+
+    /// <summary>The Twitch user ID of the broadcaster account Streamer.bot is signed in with.</summary>
+    private string BroadcasterId()
+    {
+        if (_broadcasterId == null)
+            _broadcasterId = (string)Helix("users")["data"]?.First?["id"] ?? throw new Exception("Couldn't find your Twitch account");
+        return _broadcasterId;
+    }
+
+    private string UserId(string login)
+    {
+        login = login.TrimStart('@');
+        return (string)Helix("users?login=" + Uri.EscapeDataString(login))["data"]?.First?["id"]
+            ?? throw new Exception("No Twitch user named " + login);
     }
 
     private string Arg(string name)

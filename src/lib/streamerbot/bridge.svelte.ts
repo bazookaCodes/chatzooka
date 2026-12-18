@@ -5,7 +5,7 @@ import { streamerbot } from "./connection.svelte";
 
 export const BRIDGE_ACTION = "Chatzooka Bridge";
 /** Must match the version the ping op returns in streamerbot/ChatzookaBridge.cs. */
-export const BRIDGE_VERSION = 9;
+export const BRIDGE_VERSION = 10;
 const TIMEOUT_MS = 8000;
 
 export type BridgeStatus = "unknown" | "missing" | "ready" | "error";
@@ -23,7 +23,7 @@ class Bridge {
     return this.status === "ready" && (this.version ?? 1) < BRIDGE_VERSION;
   }
 
-  /** Whether the installed bridge has a feature added in `minVersion` (v2: user info, mod/unmod; v3: rewards list; v4: slash commands; v5: AutoMod allow/deny, replies, stream info; v6: polls and predictions; v7: sending chat; v8: correct stream start time; v9: follow date). */
+  /** Whether the installed bridge has a feature added in `minVersion` (v2: user info, mod/unmod; v3: rewards list; v4: slash commands; v5: AutoMod allow/deny, replies, stream info; v6: polls and predictions; v7: sending chat; v8: correct stream start time; v9: follow date; v10: /me, /w, /raid, /commercial, /marker, /warn and other slash commands). */
   supports(minVersion: number): boolean {
     return this.status === "ready" && (this.version ?? 1) >= minVersion;
   }
@@ -35,11 +35,52 @@ class Bridge {
     streamerbot.use((client) => {
       void client.on("General.Custom", (event: any) => this.#onCustom(event?.data));
     });
-    streamerbot.onConnected(() => void this.check());
+    streamerbot.onConnected(() => {
+      this.#attempt = 0;
+      void this.check();
+    });
+  }
+
+  /**
+   * If the installed bridge has `minVersion` features. When the bridge isn't confirmed yet (e.g.
+   * the startup check failed), checks again first instead of giving up straight away.
+   */
+  async ensure(minVersion: number): Promise<boolean> {
+    if (this.supports(minVersion)) return true;
+    if (streamerbot.status === "connected" && this.status !== "ready") await this.check();
+    return this.supports(minVersion);
+  }
+
+  // Right after Streamer.bot starts, its WebSocket accepts connections before actions can run, so
+  // the first ping can time out. Keep re-checking (backing off) until the bridge answers.
+  static readonly #RETRY_MS = [3_000, 5_000, 10_000, 20_000, 30_000, 60_000];
+  #attempt = 0;
+  #retryTimer: ReturnType<typeof setTimeout> | null = null;
+  #checking: Promise<void> | null = null;
+
+  #scheduleRetry(): void {
+    if (this.#retryTimer) clearTimeout(this.#retryTimer);
+    this.#retryTimer = null;
+    if (this.status === "ready" || streamerbot.status !== "connected") {
+      this.#attempt = 0;
+      return;
+    }
+    const delays = Bridge.#RETRY_MS;
+    const delay = delays[Math.min(this.#attempt++, delays.length - 1)];
+    this.#retryTimer = setTimeout(() => void this.check(), delay);
   }
 
   /** Look for the action in Streamer.bot and make sure it answers. */
-  async check(): Promise<void> {
+  check(): Promise<void> {
+    // One check at a time; callers arriving meanwhile wait for the same result.
+    this.#checking ??= this.#check().finally(() => {
+      this.#checking = null;
+      this.#scheduleRetry();
+    });
+    return this.#checking;
+  }
+
+  async #check(): Promise<void> {
     const client = streamerbot.client;
     if (!client) return;
     try {

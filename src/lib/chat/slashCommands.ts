@@ -2,11 +2,14 @@
 // Chatzooka through the Chatzooka Bridge rather than sent as chat text, because Twitch doesn't
 // run slash commands that arrive as ordinary messages. Mostly Twitch-only; /timeout and /ban also
 // work on YouTube for people who've chatted there.
+import { openExternal } from "../openExternal";
 import { bridge, type BridgeResult } from "../streamerbot/bridge.svelte";
+import { streamerbot } from "../streamerbot/connection.svelte";
 import { liveEvents } from "../stream/liveEvents.svelte";
 import { toasts } from "../toasts.svelte";
 import { banUser, durationLabel, modUser, timeoutUser, unbanUser, unmodUser } from "./moderation";
 import { chat } from "./store.svelte";
+import { userCard } from "./userCard.svelte";
 import type { ChatAuthor, ChatMessage, Platform } from "./types";
 
 export interface SlashCommand {
@@ -16,12 +19,17 @@ export interface SlashCommand {
   args: string;
   description: string;
   platforms: Platform[];
-  /** Chatzooka Bridge version needed. */
+  /** Chatzooka Bridge version needed (0: works without the bridge). */
   bridge: number;
   run: (args: string[], platform: Platform) => Promise<boolean>;
 }
 
 const ANNOUNCE_COLORS = ["blue", "green", "orange", "purple"] as const;
+/** Name colors anyone can pick; any #hex needs Turbo or Prime. */
+const TWITCH_COLORS = [
+  "blue", "blue_violet", "cadet_blue", "chocolate", "coral", "dodger_blue", "firebrick", "golden_rod",
+  "green", "hot_pink", "orange_red", "red", "sea_green", "spring_green", "yellow_green",
+];
 
 /** Someone to act on: from chat if they've talked (for color, ID, YouTube), else by login. */
 function subject(platform: Platform, raw: string | undefined): ChatMessage | null {
@@ -221,6 +229,128 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { name: "emoteonlyoff", args: "", description: "Turn emote-only off", platforms: ["twitch"], bridge: 4, run: async () => op("Emote-only off", "turn off emote-only", "twitch.emoteonly", { enabled: "false" }) },
   { name: "clear", args: "", description: "Clear all chat messages", platforms: ["twitch"], bridge: 4, run: async () => op("Chat cleared", "clear chat", "twitch.clear") },
   {
+    name: "user",
+    args: "<user>",
+    description: "Open Twitch's viewer card for someone in your browser",
+    platforms: ["twitch"],
+    bridge: 0,
+    run: async ([user]) => {
+      const login = user?.replace(/^@/, "").toLowerCase();
+      if (!login) return usage("user <user>");
+      const channel = streamerbot.accounts.twitch?.login;
+      if (!channel) {
+        toasts.show("Your Twitch account isn't connected in Streamer.bot", "error");
+        return false;
+      }
+      await openExternal(`https://www.twitch.tv/popout/${encodeURIComponent(channel)}/viewercard/${encodeURIComponent(login)}`);
+      return true;
+    },
+  },
+  {
+    name: "usercard",
+    args: "<user>",
+    description: "Open Chatzooka's user card for someone who has chatted",
+    platforms: ["twitch", "youtube"],
+    bridge: 0,
+    run: async ([user], platform) => {
+      if (!user) return usage("usercard <user>");
+      const s = subject(platform, user);
+      if (!s?.id) {
+        toasts.show(`${user.replace(/^@/, "")} hasn't chatted yet. Try /user ${user} for Twitch's viewer card.`, "error");
+        return false;
+      }
+      userCard.open(platform, s.author);
+      return true;
+    },
+  },
+  {
+    name: "me",
+    args: "<message>",
+    description: "Send a message in your name color (an action)",
+    platforms: ["twitch"],
+    bridge: 10,
+    run: async (args) => {
+      const message = args.join(" ").trim();
+      if (!message) return usage("me <message>");
+      const res = await bridge.call("twitch.me", { message });
+      if (!res.ok) toasts.show(`Couldn't send: ${res.error}`, "error");
+      return res.ok;
+    },
+  },
+  {
+    name: "w",
+    aliases: ["whisper"],
+    args: "<user> <message>",
+    description: "Whisper someone (Twitch needs a verified phone number on your account)",
+    platforms: ["twitch"],
+    bridge: 10,
+    run: async ([user, ...rest]) => {
+      const message = rest.join(" ").trim();
+      if (!user || !message) return usage("w <user> <message>");
+      return op(`Whispered ${user}`, `whisper ${user}`, "twitch.whisper", { login: user, message });
+    },
+  },
+  {
+    name: "raid",
+    args: "<channel>",
+    description: "Start a raid (Twitch counts down, then sends your viewers)",
+    platforms: ["twitch"],
+    bridge: 10,
+    run: async ([user]) => (user ? op(`Raid on ${user} started`, `raid ${user}`, "twitch.raid", { login: user }) : usage("raid <channel>")),
+  },
+  { name: "unraid", args: "", description: "Cancel the raid", platforms: ["twitch"], bridge: 10, run: async () => op("Raid cancelled", "cancel the raid", "twitch.unraid") },
+  {
+    name: "commercial",
+    args: "[30|60|90|120|150|180]",
+    description: "Run an ad break (default 30 seconds; you must be live)",
+    platforms: ["twitch"],
+    bridge: 10,
+    run: async ([s]) => {
+      const secs = s ? Number(s) : 30;
+      if (![30, 60, 90, 120, 150, 180].includes(secs)) return usage("commercial [30|60|90|120|150|180]");
+      return op(`Ad break started (${secs}s)`, "start an ad break", "twitch.commercial", { seconds: secs });
+    },
+  },
+  {
+    name: "marker",
+    args: "[description]",
+    description: "Add a stream marker at this moment (you must be live)",
+    platforms: ["twitch"],
+    bridge: 10,
+    run: async (args) => op("Marker added", "add a marker", "twitch.marker", { description: args.join(" ").slice(0, 140) || undefined }),
+  },
+  {
+    name: "warn",
+    args: "<user> <reason>",
+    description: "Warn someone; they must acknowledge it before chatting again",
+    platforms: ["twitch"],
+    bridge: 10,
+    run: async ([user, ...rest]) => {
+      const reason = rest.join(" ").trim();
+      if (!user || !reason) return usage("warn <user> <reason>");
+      return op(`Warned ${user}`, `warn ${user}`, "twitch.warn", { login: user, reason });
+    },
+  },
+  { name: "uniquechat", args: "", description: "Unique-chat mode: no repeated messages", platforms: ["twitch"], bridge: 10, run: async () => op("Unique chat on", "turn on unique chat", "twitch.uniquechat", { enabled: "true" }) },
+  { name: "uniquechatoff", args: "", description: "Turn unique-chat mode off", platforms: ["twitch"], bridge: 10, run: async () => op("Unique chat off", "turn off unique chat", "twitch.uniquechat", { enabled: "false" }) },
+  { name: "shieldmode", args: "", description: "Turn on Shield Mode", platforms: ["twitch"], bridge: 10, run: async () => op("Shield Mode on", "turn on Shield Mode", "twitch.shieldmode", { enabled: "true" }) },
+  { name: "shieldmodeoff", args: "", description: "Turn off Shield Mode", platforms: ["twitch"], bridge: 10, run: async () => op("Shield Mode off", "turn off Shield Mode", "twitch.shieldmode", { enabled: "false" }) },
+  {
+    name: "color",
+    args: "<color>",
+    description: "Change your name color (blue, coral, hotpink…, or #hex with Turbo/Prime)",
+    platforms: ["twitch"],
+    bridge: 10,
+    run: async ([color]) => {
+      if (!color) return usage("color <color>");
+      // Twitch wants its own snake_case names (hot_pink) or a hex code; accept "hotpink", "HotPink" etc.
+      const named = TWITCH_COLORS.find((c) => c.replace(/_/g, "") === color.toLowerCase().replace(/[_\s-]/g, ""));
+      const value = /^#[0-9a-f]{6}$/i.test(color) ? color : named;
+      if (!value) return usage(`color <${TWITCH_COLORS.join(", ")} or #hex>`);
+      return op(`Name color set to ${color}`, "change your color", "twitch.color", { color: value });
+    },
+  },
+  {
     name: "poll",
     args: "<question> | <choice> | <choice> … [| 2m]",
     description: "Start a poll: 2–5 choices separated by |, optional length (default 1m)",
@@ -289,7 +419,7 @@ export async function runSlashCommand(text: string, targets: Platform[]): Promis
     toasts.show(`Unknown command /${m[1]}. Open ☰ → Slash Commands to see what's available.`, "error");
     return { handled: true, ok: false };
   }
-  if (!bridge.supports(cmd.bridge)) {
+  if (cmd.bridge > 0 && !(await bridge.ensure(cmd.bridge))) {
     toasts.show(
       bridge.status === "ready"
         ? `/${cmd.name} needs a newer Chatzooka Bridge. Update it in Streamer.bot (see Settings).`

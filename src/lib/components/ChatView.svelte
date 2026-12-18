@@ -156,6 +156,9 @@
     flex: 1;
     overflow-y: auto;
     min-height: 0;
+    /* Row z-indexes (hovered row, its toolbar) stay inside the list, so nothing in it can
+       cover the "jump to newest" pill. */
+    isolation: isolate;
   }
 
   .rows {
@@ -226,6 +229,7 @@
 
   .paused {
     position: absolute;
+    z-index: 10;
     right: 14px;
     bottom: 8px;
     display: flex;

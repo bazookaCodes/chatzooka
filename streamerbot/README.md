@@ -41,6 +41,7 @@ Chatzooka checks for the action when it connects. Settings shows whether the bri
 - **v7:** sends chat messages, so the WebSocket server no longer needs a password for Chatzooka to send.
 - **v8:** fixes the stream info bar's uptime (the stream start time lost its time zone, so uptime stayed at 0m).
 - **v9:** user cards show when someone followed.
+- **v10:** more Twitch slash commands: /me, /w, /raid, /unraid, /commercial, /marker, /warn, /uniquechat(off), /shieldmode(off), /color.
 
 Chatzooka shows "Update available" in Settings when Streamer.bot has an older version. Each feature keeps working with the version it needs, so an older bridge only lacks the newer features.
 

@@ -87,7 +87,7 @@
     <div class="list">
       {#if view === "slash"}
         {#each slash as cmd (cmd.name)}
-          {@const locked = !bridge.supports(cmd.bridge)}
+          {@const locked = cmd.bridge > 0 && !bridge.supports(cmd.bridge)}
           <button class="row" class:locked onclick={() => { onInsert(`/${cmd.name} `); onClose(); }} title={locked ? "Needs a newer Chatzooka Bridge (see Settings)" : cmd.description}>
             <span class="cmd">/{cmd.name}{#if cmd.aliases?.length}<span class="alias"> or /{cmd.aliases.join(", /")}</span>{/if} <span class="args">{cmd.args}</span></span>
             <span class="desc">

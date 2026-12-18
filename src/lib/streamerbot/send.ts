@@ -18,7 +18,7 @@ export async function sendChat(platform: Platform, text: string): Promise<SendRe
   }
   // So overlays like UChat show your 7TV paint on this message.
   if (platform === "twitch") await sevenTvPresence.beforeSend();
-  if (bridge.supports(7)) {
+  if (await bridge.ensure(7)) {
     const res = await bridge.call(`${platform}.send`, { message: text });
     return res.ok ? { platform, ok: true } : { platform, ok: false, error: res.error };
   }
@@ -37,7 +37,7 @@ export async function sendChat(platform: Platform, text: string): Promise<SendRe
  * starting with "@name", which is what a reply looks like in most chat clients anyway.
  */
 export async function sendTwitchReply(text: string, parent: ChatMessage): Promise<SendResult & { fallback?: boolean }> {
-  if (!bridge.supports(5)) {
+  if (!(await bridge.ensure(5))) {
     const name = parent.author.login ?? parent.author.displayName;
     return { ...(await sendChat("twitch", `@${name} ${text}`)), fallback: true };
   }

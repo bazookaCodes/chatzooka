@@ -12,10 +12,29 @@
   const twitch = $derived(viewers.users?.filter((u) => u.platform === "twitch").length ?? 0);
   const youtube = $derived(viewers.users?.filter((u) => u.platform === "youtube").length ?? 0);
 
+  // The panel is fixed to the window rather than the button, so it can be kept fully on screen
+  // however narrow the window gets (it used to hang off the left edge).
+  const MARGIN = 8;
+  let panelStyle = $state("");
+
+  function place() {
+    if (!open || !root) return;
+    const btn = root.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const width = Math.min(320, vw - MARGIN * 2);
+    const left = Math.max(MARGIN, Math.min(btn.right + 40 - width, vw - width - MARGIN));
+    const top = btn.bottom + 8;
+    const maxHeight = Math.max(160, Math.min(480, window.innerHeight - top - MARGIN));
+    panelStyle = `left:${left}px;top:${top}px;width:${width}px;max-height:${maxHeight}px`;
+  }
+
   function toggle() {
     open = !open;
     filter = "";
-    if (open) void viewers.refresh();
+    if (open) {
+      place();
+      void viewers.refresh();
+    }
   }
 
   function onWindowPointer(e: PointerEvent) {
@@ -27,7 +46,7 @@
   }
 </script>
 
-<svelte:window onpointerdown={onWindowPointer} />
+<svelte:window onpointerdown={onWindowPointer} onresize={place} />
 
 <div class="viewer-count" bind:this={root}>
   <button
@@ -43,7 +62,7 @@
   </button>
 
   {#if open}
-    <div class="panel" role="dialog" aria-label="Who's in chat" tabindex="-1" onkeydown={onKeydown}>
+    <div class="panel" role="dialog" aria-label="Who's in chat" tabindex="-1" style={panelStyle} onkeydown={onKeydown}>
       <header>
         <strong>In chat</strong>
         <button class="icon" title="Refresh" aria-label="Refresh" onclick={() => void viewers.refresh()}><RefreshCw size={14} /></button>
@@ -84,11 +103,7 @@
   }
 
   .panel {
-    position: absolute;
-    top: calc(100% + 8px);
-    right: -40px;
-    width: min(320px, calc(100vw - 20px));
-    max-height: min(480px, 70vh);
+    position: fixed;
     display: flex;
     flex-direction: column;
     padding: 4px;
